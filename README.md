@@ -10,13 +10,22 @@ bash <(curl -Ls https://raw.githubusercontent.com/yuanc1204/sing-box-yg-auto-ren
 
 安装后使用 `sb` 打开菜单。
 
-## 修复内容
+## 原项目问题与本项目修复
 
-- ACME 续签任务使用正确的 root crontab 格式：每日检查，但不每日强制申请证书。
-- 续签后的证书自动部署到 `/root/ygkkkca/cert.crt` 和 `/root/ygkkkca/private.key`。
-- ACME 续签成功后自动执行 `systemctl restart sing-box`，让 HY2 立即加载新证书。
-- Hysteria2 分享链接仅在自签证书模式附带实际 `pinSHA256`；使用 Let’s Encrypt 等公认证书时不固定会轮换的叶证书，v2rayN 无需在每次续签后点击“获取证书”。
-- 脚本安装、菜单更新、版本检查和随附资源下载都指向本仓库，不会更新回上游版本而丢失修复。
+本项目不改变原脚本的协议、端口或菜单功能，只处理证书生命周期和 HY2 分享链接的可靠性问题。
+
+| 原项目/旧安装中可能出现的问题 | 会造成什么结果 | 本项目如何处理 |
+| --- | --- | --- |
+| 旧安装可能在 root 的用户 crontab 中留下 `root bash ~/.acme.sh/acme.sh --cron -f`。用户 crontab 不需要 `root` 字段，`root` 会被当作命令；`-f` 还会要求每天强制续签。 | ACME 检查没有真正执行，或产生无意义的强制续签；证书最终过期。 | 删除错误行，写入标准的每日 `acme.sh --cron` 检查任务。它只在 ACME 判定需要续签时申请证书。 |
+| acme.sh 的已保存部署路径和重启命令可能仍指向旧的 nginx/x-ui 或其他证书目录，而 sing-box HY2 实际使用 `/root/ygkkkca/cert.crt` 与 `private.key`。 | 即使 ACME 成功签发新证书，HY2 仍读取旧证书；或 sing-box 没有重启加载新证书。 | 每次通过本脚本申请/管理 ACME 后，都重新绑定部署路径到 `/root/ygkkkca/` 并保存 `systemctl restart sing-box` 作为续签钩子。 |
+| 原 `sb.sh` 只在密钥路径严格等于 `/etc/s-box/private.key` 时计算 HY2 指纹；其他路径仍无条件导出 `pinSHA256=`。 | 自签或自定义证书路径可能导出空 pin；链接含义不清，容易误以为已固定证书。 | 从 HY2 inbound 的实际 `certificate_path` 读取证书并计算指纹；仅自签模式附带非空 `pinSHA256`。 |
+| 原 HY2 导出行把 `insecure=0` 写死。 | 自签模式的导出链接与证书校验策略不一致。 | 公认证书导出 `insecure=0`；自签模式导出 `insecure=1` 加实际 pin。 |
+| 从自定义副本安装后，原脚本的更新、版本检查和资源下载仍会回到上游 `yonggekkk/sing-box-yg`。 | 一次菜单更新就会覆盖本地修复。 | 安装、更新、版本检查及随附资源下载全部固定到本仓库。 |
+
+### 对客户端意味着什么
+
+- 使用 Let’s Encrypt 等公认证书时：链接不固定会轮换的叶证书，v2rayN 保持 `sni=域名`、`insecure=0` 即可。服务端自动续签后，客户端无需点击“获取证书”。
+- 使用自签证书时：链接会携带当前证书的 `pinSHA256`，并使用与自签验证匹配的 TLS 设置。
 
 ## 证书续签前提
 
