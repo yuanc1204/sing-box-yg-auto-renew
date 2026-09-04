@@ -1047,14 +1047,15 @@ sb_hy2_ip=$server_ip
 cl_hy2_ip=$server_ipcl
 ins_hy2=1
 hy2_ins=true
+[[ -n "$SHA256" ]] && hy2_pin="&pinSHA256=$SHA256" || hy2_pin=
 else
 hy2_name=$ym
 sb_hy2_ip=$ym
 cl_hy2_ip=$ym
 ins_hy2=0
 hy2_ins=false
+hy2_pin=
 fi
-[[ -n "$SHA256" ]] && hy2_pin="&pinSHA256=$SHA256" || hy2_pin=
 tu5_port=$(sed 's://.*::g' /etc/s-box/sb.json | jq -r '.inbounds[3].listen_port')
 ym=$(cat /root/ygkkkca/ca.log 2>/dev/null)
 tu5_sniname=$(sed 's://.*::g' /etc/s-box/sb.json | jq -r '.inbounds[3].tls.key_path')
