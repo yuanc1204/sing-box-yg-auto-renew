@@ -43,6 +43,20 @@ openssl x509 -in /root/ygkkkca/cert.crt -noout -dates
 /root/.acme.sh/acme.sh --cron
 ```
 
+## 首次安装：UDP/Socket 缓冲区调优
+
+首次安装（`instsllsingbox`）时，脚本会新增交互式选项，用于设置系统网络最大缓冲区 `net.core.rmem_max` 与 `net.core.wmem_max`（持久化写入 `/etc/sysctl.d/99-z-sing-box-buffer.conf`，并在卸载时自动清理）。
+
+Linux 默认缓冲区约 `208 KB`，在高延迟 VPS 上运行 Hysteria2 / TUIC 等 UDP 协议容易丢包限速。推荐大小如下：
+
+| 场景 | 推荐大小 |
+| --- | --- |
+| 高延迟 VPS（150ms–300ms+，如美西/美东/欧洲），1G 内存及以下 | `8 MB`（默认选项，兼顾速度与内存） |
+| 高延迟 VPS，2G 内存及以上 / 大带宽（500M–1G+） | `16 MB` |
+| 低延迟 VPS（<80ms，如香港/日本/新加坡） | `4 MB` – `8 MB` |
+
+也支持自定义 `1`–`128 MB` 之间的整数或跳过保持系统默认；如果当前虚拟化环境不支持修改内核参数，脚本会提示并跳过，不会中断安装。
+
 ## Hysteria2 客户端
 
 对于本仓库申请的有效公认证书，客户端保持 `sni` 为证书域名、`insecure=0` 即可；不要固定旧的完整证书或叶证书指纹。这样服务器自动续签后客户端可直接连接。

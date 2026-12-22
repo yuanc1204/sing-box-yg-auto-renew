@@ -208,6 +208,93 @@ red "输入错误,请重新选择" && openyn
 fi
 }
 
+format_buffer_size(){
+local val="$1"
+if [[ "$val" =~ ^[0-9]+$ ]]; then
+if (( val >= 1048576 )); then
+if (( val % 1048576 == 0 )); then
+echo "$((val / 1048576)) MB (${val} 字节)"
+else
+awk -v b="$val" 'BEGIN { printf "%.2f MB (%d 字节)\n", b/1048576, b }'
+fi
+elif (( val >= 1024 )); then
+echo "$((val / 1024)) KB (${val} 字节)"
+else
+echo "${val} 字节"
+fi
+else
+echo "${val:-未知}"
+fi
+}
+
+insbuffer(){
+local cur_rmem cur_wmem cur_rmem_fmt cur_wmem_fmt buf_choice buf_mb buf_bytes conf_file actual_rmem actual_wmem
+cur_rmem=$(sysctl -n net.core.rmem_max 2>/dev/null)
+cur_wmem=$(sysctl -n net.core.wmem_max 2>/dev/null)
+cur_rmem_fmt=$(format_buffer_size "$cur_rmem")
+cur_wmem_fmt=$(format_buffer_size "$cur_wmem")
+red "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+green "是否设置系统网络(UDP/Socket)最大缓冲区大小 (rmem_max / wmem_max)？"
+blue "当前缓冲区：rmem_max=${cur_rmem_fmt}，wmem_max=${cur_wmem_fmt}"
+yellow "说明：Linux 默认缓冲区约 208 KB，高延迟 VPS 跑 Hysteria2 / TUIC 等 UDP 协议容易丢包限速"
+yellow "高延迟 VPS（150ms-300ms+，如美西/美东/欧洲）推荐："
+yellow "  - 1G 内存及以下小鸡：推荐 8 MB（兼顾速度与内存，不易引发缓冲膨胀）"
+yellow "  - 2G 内存及以上 / 大带宽（500M-1G+）：推荐 16 MB"
+yellow "低延迟 VPS（<80ms，如香港/日本/新加坡）：4 MB - 8 MB 即可"
+echo
+yellow "1：设置为 8 MB（高延迟 VPS / 1G 内存推荐，回车默认）"
+yellow "2：设置为 16 MB（高延迟大带宽 / 2G 及以上内存推荐）"
+yellow "3：自定义缓冲区大小（单位：MB，输入 1-128 之间的整数）"
+yellow "4：跳过，保持系统默认不修改"
+while true; do
+readp "请选择【1-4】：" buf_choice
+if [[ -z "$buf_choice" || "$buf_choice" = "1" ]]; then
+buf_mb=8
+break
+elif [[ "$buf_choice" = "2" ]]; then
+buf_mb=16
+break
+elif [[ "$buf_choice" = "3" ]]; then
+readp "请输入自定义缓冲区大小（单位：MB，请输入 1-128 之间的整数，高延迟推荐 8 或 16）：" buf_mb
+if [[ "$buf_mb" =~ ^[0-9]+$ ]] && (( buf_mb >= 1 && buf_mb <= 128 )); then
+if (( buf_mb > 32 )); then
+yellow "提示：缓冲区设置较大（${buf_mb} MB），请确保 VPS 内存充足"
+fi
+break
+else
+red "输入无效，请输入 1-128 之间的整数"
+continue
+fi
+elif [[ "$buf_choice" = "4" ]]; then
+yellow "已跳过缓冲区配置，保持系统默认设置"
+return 0
+else
+red "输入错误，请重新选择"
+continue
+fi
+done
+buf_bytes=$((buf_mb * 1024 * 1024))
+conf_file="/etc/sysctl.d/99-z-sing-box-buffer.conf"
+if sysctl -w net.core.rmem_max="$buf_bytes" >/dev/null 2>&1 && sysctl -w net.core.wmem_max="$buf_bytes" >/dev/null 2>&1; then
+mkdir -p /etc/sysctl.d
+cat > "$conf_file" <<EOF
+# Managed by sing-box-yg-auto-renew: UDP/Socket max buffer size
+net.core.rmem_max = ${buf_bytes}
+net.core.wmem_max = ${buf_bytes}
+EOF
+if [[ -f /etc/sysctl.conf ]] && grep -qE '^[[:space:]]*net\.core\.(rmem|wmem)_max[[:space:]]*=' /etc/sysctl.conf; then
+sed -i -E '/^[[:space:]]*net\.core\.(rmem|wmem)_max[[:space:]]*=/d' /etc/sysctl.conf
+fi
+sysctl -p "$conf_file" >/dev/null 2>&1 || true
+actual_rmem=$(sysctl -n net.core.rmem_max 2>/dev/null)
+actual_wmem=$(sysctl -n net.core.wmem_max 2>/dev/null)
+green "网络最大缓冲区设置成功！已设为 ${buf_mb} MB（持久化：${conf_file}）"
+blue "生效值：rmem_max=$(format_buffer_size "$actual_rmem")，wmem_max=$(format_buffer_size "$actual_wmem")"
+else
+yellow "当前 VPS 虚拟化环境（${vi:-未知}）不支持修改内核缓冲区参数，已跳过并继续安装"
+fi
+}
+
 inssb(){
 red "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
 green "使用哪个内核版本？"
@@ -2532,6 +2619,7 @@ fi
 mkdir -p /etc/s-box
 v6
 openyn
+insbuffer
 inssb
 inscertificate
 insport
@@ -3932,6 +4020,7 @@ ps -ef | grep '[s]bwpph' | awk '{print $2}' | xargs kill 2>/dev/null
 kill -15 $(pgrep -f 'websbox' 2>/dev/null) >/dev/null 2>&1
 rm -rf /etc/s-box sbyg_update /usr/bin/sb /root/geoip.db /root/geosite.db /root/warpapi /root/warpip /root/websbox
 rm -f /etc/local.d/alpineargo.start /etc/local.d/alpinesub.start /etc/local.d/alpinews5.start
+rm -f /etc/sysctl.d/99-z-sing-box-buffer.conf
 uncronsb
 iptables -t nat -F PREROUTING >/dev/null 2>&1
 netfilter-persistent save >/dev/null 2>&1
